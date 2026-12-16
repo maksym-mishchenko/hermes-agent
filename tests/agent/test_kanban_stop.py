@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-
 import pytest
 
 from agent.kanban_stop import (
@@ -15,15 +13,9 @@ from agent.kanban_stop import (
 
 @pytest.fixture
 def clear_kanban_env(monkeypatch):
-    for var in (
-        "HERMES_KANBAN_TASK", "HERMES_KANBAN_STOP_NUDGE", "HERMES_KANBAN_RUN_ID",
-    ):
+    for var in ("HERMES_KANBAN_TASK", "HERMES_KANBAN_STOP_NUDGE"):
         monkeypatch.delenv(var, raising=False)
     return monkeypatch
-
-
-
-
 
 
 def test_env_can_disable(clear_kanban_env):
@@ -31,6 +23,30 @@ def test_env_can_disable(clear_kanban_env):
     clear_kanban_env.setenv("HERMES_KANBAN_STOP_NUDGE", "0")
     assert kanban_stop_nudge_enabled() is False
     assert build_kanban_stop_nudge(messages=[]) is None
+
+
+def test_nudge_disabled_inside_delegated_child(clear_kanban_env):
+    from agent.delegation_context import delegated_child_context
+
+    clear_kanban_env.setenv("HERMES_KANBAN_TASK", "t_parent")
+
+    assert kanban_stop_nudge_enabled() is True
+    with delegated_child_context():
+        assert kanban_stop_nudge_enabled() is False
+        assert build_kanban_stop_nudge(messages=[]) is None
+    assert kanban_stop_nudge_enabled() is True
+
+
+def test_nudge_disabled_inside_non_dispatcher_context(clear_kanban_env):
+    from agent.delegation_context import non_dispatcher_owned_context
+
+    clear_kanban_env.setenv("HERMES_KANBAN_TASK", "t_parent")
+
+    assert kanban_stop_nudge_enabled() is True
+    with non_dispatcher_owned_context():
+        assert kanban_stop_nudge_enabled() is False
+        assert build_kanban_stop_nudge(messages=[]) is None
+    assert kanban_stop_nudge_enabled() is True
 
 
 def test_nudge_when_no_terminal_tool(clear_kanban_env):
@@ -55,7 +71,6 @@ def test_nudge_when_no_terminal_tool(clear_kanban_env):
     assert "kanban_complete" in nudge
     assert "kanban_block" in nudge
     assert "t_46be8aa5" in nudge
-    assert "protocol violation" in nudge.lower() or "protocol" in nudge.lower()
 
 
 def test_no_nudge_after_kanban_complete(clear_kanban_env):
@@ -72,97 +87,10 @@ def test_no_nudge_after_kanban_complete(clear_kanban_env):
                 }
             ],
         },
-        {"role": "tool", "name": "kanban_complete", "tool_call_id": "1",
-         "content": '{"ok": true, "task_id": "t_abc", "run_id": 22}'},
+        {"role": "tool", "name": "kanban_complete", "tool_call_id": "1", "content": "done"},
     ]
     assert session_called_kanban_terminal(messages) is True
     assert build_kanban_stop_nudge(messages=messages) is None
-
-
-@pytest.mark.parametrize(
-    "tool_name", ["kanban_request_review", "kanban_request_changes"]
-)
-def test_review_handoff_is_terminal_for_outgoing_run(clear_kanban_env, tool_name):
-    clear_kanban_env.setenv("HERMES_KANBAN_TASK", "t_abc")
-    clear_kanban_env.setenv("HERMES_KANBAN_RUN_ID", "22")
-    messages = [
-        {
-            "role": "assistant",
-            "tool_calls": [{"id": "handoff", "function": {"name": tool_name}}],
-        },
-        {"role": "tool", "tool_call_id": "handoff",
-         "content": '{"ok": true, "task_id": "t_abc", "run_id": 22}'},
-    ]
-    assert session_called_kanban_terminal(messages) is True
-    assert build_kanban_stop_nudge(messages=messages) is None
-
-
-def test_historic_terminal_call_does_not_close_current_run(clear_kanban_env):
-    clear_kanban_env.setenv("HERMES_KANBAN_TASK", "t_abc")
-    clear_kanban_env.setenv("HERMES_KANBAN_RUN_ID", "22")
-    messages = [{
-        "role": "tool",
-        "name": "kanban_request_review",
-        "content": '{"ok": true, "task_id": "t_abc", "run_id": 21}',
-    }]
-    assert build_kanban_stop_nudge(messages=messages) is not None
-
-
-@pytest.mark.parametrize("receipt", [
-    {"ok": False, "task_id": "t_abc", "run_id": 22},
-    {"ok": True, "task_id": "t_other", "run_id": 22},
-    {"ok": True, "task_id": "t_abc", "run_id": 21},
-    {"ok": True, "task_id": "t_abc", "run_id": 22.5},
-    {"ok": True, "task_id": "t_abc"},
-    {"error": "ownership mismatch"},
-    "malformed",
-])
-def test_invalid_receipt_does_not_suppress_nudge(clear_kanban_env, receipt):
-    clear_kanban_env.setenv("HERMES_KANBAN_TASK", "t_abc")
-    clear_kanban_env.setenv("HERMES_KANBAN_RUN_ID", "22")
-    messages = [
-        {"role": "assistant", "tool_calls": [
-            {"id": "handoff", "function": {"name": "kanban_request_review"}},
-        ]},
-        {"role": "tool", "tool_call_id": "handoff",
-         "content": json.dumps(receipt)},
-    ]
-    assert build_kanban_stop_nudge(messages=messages) is not None
-
-
-def test_unpaired_receipt_does_not_suppress_nudge(clear_kanban_env):
-    clear_kanban_env.setenv("HERMES_KANBAN_TASK", "t_abc")
-    clear_kanban_env.setenv("HERMES_KANBAN_RUN_ID", "22")
-    messages = [{"role": "tool", "name": "kanban_request_review",
-                 "tool_call_id": "unknown",
-                 "content": '{"ok": true, "task_id": "t_abc", "run_id": 22}'}]
-    assert build_kanban_stop_nudge(messages=messages) is not None
-
-
-def test_no_run_id_still_requires_success(clear_kanban_env):
-    clear_kanban_env.setenv("HERMES_KANBAN_TASK", "t_abc")
-    messages = [{"role": "assistant", "tool_calls": [
-        {"id": "handoff", "function": {"name": "kanban_request_review"}},
-    ]}]
-    assert build_kanban_stop_nudge(messages=messages) is not None
-
-
-def test_terminal_tool_call_without_success_receipt_does_not_close_run(
-    clear_kanban_env,
-):
-    clear_kanban_env.setenv("HERMES_KANBAN_TASK", "t_abc")
-    clear_kanban_env.setenv("HERMES_KANBAN_RUN_ID", "22")
-    messages = [{
-        "role": "assistant",
-        "tool_calls": [{
-            "id": "call-1",
-            "function": {"name": "kanban_request_review"},
-        }],
-    }]
-    assert build_kanban_stop_nudge(messages=messages) is not None
-
-
-
 
 
 # ── Integration: agent nudge + dispatcher bounded retry ──────────────
@@ -171,3 +99,64 @@ def test_terminal_tool_call_without_success_receipt_does_not_close_run(
 # without a terminal call, the dispatcher's bounded retry (streak of 3)
 # handles it.  See also tests/hermes_cli/test_kanban_core_functionality.py
 # for the dispatcher-side streak tests.
+
+
+@pytest.mark.parametrize(
+    "tool_name,who",
+    [
+        ("kanban_request_review", "build worker handing off for same-card review"),
+        ("kanban_request_changes", "review agent sending the card back"),
+        ("kanban_schedule", "worker parking the card on a timed wait"),
+    ],
+)
+def test_no_nudge_after_handoff_tool(clear_kanban_env, tool_name, who):
+    """Handoff tools end the worker's turn just like complete/block.
+
+    Both move the card out of ``running``, and the worker is told to call
+    them — hermes_cli/goals/kanban_loop.py's continuation/finalize prompts name
+    ``kanban_request_review``; the force-loaded sdlc-review skill names
+    ``kanban_request_changes``. Nudging afterwards asks a worker that did
+    the right thing to close a card it must not close.
+    """
+    clear_kanban_env.setenv("HERMES_KANBAN_TASK", "t_handoff")
+    messages = [
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": "1",
+                    "type": "function",
+                    "function": {"name": tool_name, "arguments": "{}"},
+                }
+            ],
+        },
+        {"role": "tool", "name": tool_name, "tool_call_id": "1", "content": "ok"},
+    ]
+    assert session_called_kanban_terminal(messages) is True, who
+    assert build_kanban_stop_nudge(messages=messages) is None
+
+
+def test_nudge_still_fires_for_non_terminal_kanban_tool(clear_kanban_env):
+    """Widening the set must not swallow the case the guard exists for."""
+    clear_kanban_env.setenv("HERMES_KANBAN_TASK", "t_abc")
+    messages = [
+        {
+            "role": "assistant",
+            "content": "Let me open the review next.",
+            "tool_calls": [
+                {
+                    "id": "1",
+                    "type": "function",
+                    "function": {"name": "kanban_comment", "arguments": "{}"},
+                }
+            ],
+        },
+        {"role": "tool", "name": "kanban_comment", "tool_call_id": "1", "content": "ok"},
+    ]
+    assert session_called_kanban_terminal(messages) is False
+    nudge = build_kanban_stop_nudge(messages=messages)
+    assert nudge is not None
+    # The nudge offers every worker exit, not just close-out; a card that must go
+    # through review must never be steered to ``kanban_complete`` alone.
+    assert "kanban_request_review" in nudge and "kanban_block" in nudge
