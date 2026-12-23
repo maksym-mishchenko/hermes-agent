@@ -477,8 +477,8 @@ importers:
         specifier: 29.1.1
         version: 29.1.1(@noble/hashes@2.4.0)
       plist:
-        specifier: 3.1.0
-        version: 3.1.0
+        specifier: 5.0.1
+        version: 5.0.1
       rcedit:
         specifier: 5.0.2
         version: 5.0.2
@@ -553,8 +553,8 @@ importers:
         specifier: 1.1.0
         version: 1.1.0
       plist:
-        specifier: 3.1.1
-        version: 3.1.1
+        specifier: 5.0.1
+        version: 5.0.1
       semver:
         specifier: 7.8.6
         version: 7.8.6
@@ -5529,9 +5529,9 @@ packages:
     resolution: {integrity: sha512-uysumyrvkUX0rX/dEVqt8gC3sTBzd4zoWfLeS29nb53imdaXVvLINYXTI2GNqzaMuvacNx4uJQ8+b3zXR0pkgQ==}
     engines: {node: '>=10.4.0'}
 
-  plist@3.1.1:
-    resolution: {integrity: sha512-ZIfcLJC+7E7FBFnDxm9MPmt7D+DidyQ26lewieO75AdhA2ayMtsJSES0iWzqJQbcVRSrTufQoy0DR94xHue0oA==}
-    engines: {node: '>=10.4.0'}
+  plist@5.0.1:
+    resolution: {integrity: sha512-glEmKqNrWpLJAf7VSUxAUTCQ1eh3R4lm6uOYyiSx/eLSlzh+X/Zw59cJCB5IXVTb7AAr3QKNHo1RF+ZK58MdtA==}
+    engines: {node: '>=18'}
 
   pngjs@5.0.0:
     resolution: {integrity: sha512-40QW5YalBNfQo5yRYmiw7Yz6TKKVr3h6970B2YE+3fQpsWcrbj1PzJgxeJ19DRQjhMbKPIuMY8rFaXc8moolVw==}
@@ -11829,10 +11829,9 @@ snapshots:
       base64-js: 1.5.1
       xmlbuilder: 15.1.1
 
-  plist@3.1.1:
+  plist@5.0.1:
     dependencies:
       '@xmldom/xmldom': 0.9.12
-      base64-js: 1.5.1
       xmlbuilder: 15.1.1
 
   pngjs@5.0.0: {}
